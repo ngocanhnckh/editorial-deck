@@ -1,0 +1,693 @@
+<!doctype html>
+<!--
+  EDITORIAL DECK seed — a single-file, horizontal-swipe HTML deck engine.
+  Copy this file to the project root as index.html, then do exactly THREE swaps
+  to install a "register" (a complete art-direction system) from
+  references/registers.md:
+    SWAP 1 — the Google Fonts <link>           (marked "SWAP 1" below)
+    SWAP 2 — the entire :root token block       (marked "SWAP 2" below)
+    SWAP 3 — the JS accent fallback string      (marked "SWAP 3", in dot-field module)
+  Then plan the slide rhythm and paste layouts from references/layouts.md.
+
+  DO NOT rewrite the <script> block — it carries the proven iframe nav + reveal
+  + decode + dot-field + notes modules, identical across every register.
+
+  The DEFAULT register below is "Warm Ink (Ember)" — fully runnable as-is.
+  Structure (constant across registers): an opinionated display face with a
+  serif-italic counterpoint, a body sans, a mono folio; ONE accent used at most
+  twice per slide; two optional kinetic flourishes tied to the subject — a
+  character-decode on the bookend headlines ([data-scramble]) and a cursor-
+  reactive halftone dot-field on the breath slides (<canvas class="field">).
+
+  Every colour lives in :root. Press N for speaker notes.
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>[REPLACE] Deck title</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <!-- ▼▼ SWAP 1 — fonts. Replace this <link> with the chosen register's font line. ▼▼ -->
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..800&family=Inter+Tight:ital,wght@0,400;0,500;0,600;1,400&family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <!-- ▲▲ SWAP 1 end ▲▲ -->
+  <style>
+    /* ▼▼ SWAP 2 — tokens. Replace this WHOLE :root block with the chosen register's
+     *    token block from references/registers.md. Default = "Warm Ink (Ember)".
+     *    Never add raw hex downstream; everything below uses var(--*)/color-mix(). ▼▼ */
+    :root {
+      --bg:          #efe6d6;   /* warm paper — light slides            */
+      --surface:     #f7f0e3;   /* lifted paper card                    */
+
+      --paper-dk:    #16130d;   /* warm ink — dark slides               */
+      --surface-dk:  #221d15;   /* raised card on ink                   */
+
+      --fg:          #1b1712;   /* ink text on paper                    */
+      --fg-on-dk:    #f3ebda;   /* paper text on ink                    */
+      --muted:       #847866;   /* warm stone                           */
+      --muted-on-dk: #a1957f;   /* warm stone, lightened for ink        */
+
+      --border:      #ddd1ba;   /* sand hairline on paper               */
+      --border-dk:   #3a3326;   /* warm hairline on ink                 */
+
+      --accent:      #fb4d1a;   /* ember signal                         */
+      --accent-soft: color-mix(in oklab, var(--accent), transparent 80%);
+      --accent-hover:color-mix(in oklab, var(--accent), black 10%);
+
+      --font-display: "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
+      --font-serif:   "Instrument Serif", "Iowan Old Style", Georgia, serif;
+      --font-body:    "Inter Tight", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+      --font-mono:    "JetBrains Mono", ui-monospace, Menlo, monospace;
+
+      --radius-sm: 8px;
+      --radius-md: 14px;
+      --radius-pill: 9999px;
+
+      --motion-base: 240ms;
+      --ease: cubic-bezier(.2, .7, 0, 1);
+      --ease-std: cubic-bezier(.2, 0, 0, 1);
+    }
+    /* ▲▲ SWAP 2 end ▲▲ */
+
+    /* ── base ─────────────────────────────────────────────────────────── */
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; }
+    body {
+      display: flex;
+      overflow-x: auto;
+      overflow-y: hidden;
+      scroll-snap-type: x mandatory;
+      scroll-behavior: smooth;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: var(--font-body);
+      font-size: 18px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+      text-rendering: optimizeLegibility;
+    }
+    body::-webkit-scrollbar { display: none; }
+    p { text-wrap: pretty; }
+    h1, h2, h3 { text-wrap: balance; }
+
+    /* ── slide surface ───────────────────────────────────────────────── */
+    .slide {
+      flex: 0 0 100vw;
+      width: 100vw;
+      height: 100vh;
+      scroll-snap-align: start;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: flex-start;
+      padding: clamp(56px, 8vh, 104px) clamp(40px, 8vw, 128px) clamp(92px, 12vh, 132px);
+      position: relative;
+      overflow: hidden;
+    }
+    .slide.light { background: var(--bg);       color: var(--fg); }
+    .slide.dark  { background: var(--paper-dk); color: var(--fg-on-dk); }
+    .slide.center { align-items: center; text-align: center; justify-content: center; }
+
+    /* content floats above the chapter numeral + dot-field */
+    .reveal { position: relative; z-index: 2; }
+
+    /* ── kinetic dot-field (breath slides) ───────────────────────────── */
+    .field { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 0; pointer-events: none; }
+
+    /* ── oversized chapter numeral ───────────────────────────────────── */
+    .ghost {
+      position: absolute;
+      right: -.04em; bottom: -.22em;
+      font-family: var(--font-display);
+      font-weight: 700;
+      font-size: clamp(280px, 44vw, 600px);
+      line-height: .7;
+      letter-spacing: -.05em;
+      color: transparent;
+      -webkit-text-stroke: 1.4px color-mix(in oklab, var(--accent), transparent 76%);
+      z-index: 0;
+      pointer-events: none;
+      user-select: none;
+    }
+    .slide.center .ghost { display: none; }
+
+    /* ── eyebrow / index rail ────────────────────────────────────────── */
+    .eyebrow {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      letter-spacing: .2em;
+      text-transform: uppercase;
+      color: var(--accent);
+      margin: 0 0 22px;
+    }
+    .eyebrow::before {
+      content: "";
+      display: inline-block;
+      width: 24px; height: 2px;
+      background: var(--accent);
+      vertical-align: middle;
+      margin: -3px 12px 0 0;
+    }
+    .rail { display: flex; align-items: center; gap: 16px; margin-bottom: 20px; max-width: 220px; }
+    .rail-num { font-family: var(--font-mono); font-size: 12px; letter-spacing: .2em; color: var(--accent); }
+    .rail-line { height: 1px; flex: 1; background: var(--border); }
+    .slide.dark .rail-line { background: var(--border-dk); }
+
+    /* ── display type ────────────────────────────────────────────────── */
+    .h-hero {
+      font-family: var(--font-display);
+      font-weight: 700;
+      font-size: clamp(58px, 8.6vw, 132px);
+      line-height: .93;
+      letter-spacing: -.045em;
+      margin: 0 0 24px;
+      max-width: 15ch;
+    }
+    .h-xl {
+      font-family: var(--font-display);
+      font-weight: 600;
+      font-size: clamp(40px, 5.6vw, 78px);
+      line-height: 1.0;
+      letter-spacing: -.035em;
+      margin: 0 0 22px;
+      max-width: 17ch;
+    }
+    .h-md {
+      font-family: var(--font-display);
+      font-weight: 600;
+      font-size: clamp(30px, 3.7vw, 50px);
+      line-height: 1.06;
+      letter-spacing: -.03em;
+      margin: 0 0 18px;
+      max-width: 20ch;
+    }
+    .h-hero em, .h-xl em, .h-md em, .quote-text em {
+      font-family: var(--font-serif);
+      font-style: italic;
+      font-weight: 400;
+      letter-spacing: 0;
+      color: var(--accent);
+    }
+    .center .h-hero, .center .h-xl { margin-inline: auto; }
+
+    .lead {
+      font-family: var(--font-body);
+      font-size: clamp(18px, 1.55vw, 23px);
+      line-height: 1.55;
+      color: var(--muted);
+      max-width: 54ch;
+      margin: 0;
+    }
+    .slide.dark .lead { color: var(--muted-on-dk); }
+    .center .lead { margin-inline: auto; }
+
+    /* cover meta strip */
+    .covermeta { display: flex; gap: clamp(28px, 4vw, 64px); margin-top: clamp(36px, 4vw, 56px); flex-wrap: wrap; }
+    .cm { display: flex; flex-direction: column; gap: 6px; }
+    .cm-k { font-family: var(--font-mono); font-size: 11px; letter-spacing: .16em; text-transform: uppercase; color: var(--accent); }
+    .cm-v { font-family: var(--font-display); font-weight: 500; font-size: clamp(17px, 1.5vw, 22px); }
+
+    /* ── card grids ──────────────────────────────────────────────────── */
+    .grid { display: grid; gap: clamp(14px, 1.6vw, 22px); width: 100%; max-width: 1180px; margin-top: clamp(28px, 3.4vw, 48px); }
+    .grid.cols-2 { grid-template-columns: repeat(2, 1fr); max-width: 900px; }
+    .grid.cols-3 { grid-template-columns: repeat(3, 1fr); }
+    .grid.cols-4 { grid-template-columns: repeat(4, 1fr); }
+    .card {
+      position: relative;
+      padding: 26px 24px 24px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      overflow: hidden;
+      transition: transform var(--motion-base) var(--ease), border-color var(--motion-base);
+    }
+    .slide.dark .card { background: var(--surface-dk); border-color: var(--border-dk); }
+    .grid.tight .card { padding: 22px 20px; }
+    .card::before {
+      content: ""; position: absolute; top: 0; left: 0;
+      width: 0; height: 2px; background: var(--accent);
+      transition: width .7s var(--ease) .35s;
+    }
+    .in-view .card::before { width: 40px; }
+    .card:hover { transform: translateY(-3px); border-color: color-mix(in oklab, var(--accent), transparent 55%); }
+    .c-nb { font-family: var(--font-mono); font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--accent); display: block; margin-bottom: 14px; }
+    .card h3 { font-family: var(--font-display); font-weight: 600; font-size: clamp(18px, 1.5vw, 22px); letter-spacing: -.012em; margin: 0 0 9px; line-height: 1.15; }
+    .card p { margin: 0; color: var(--muted); font-size: 15.5px; line-height: 1.5; }
+    .slide.dark .card p { color: var(--muted-on-dk); }
+
+    /* ── big stat ────────────────────────────────────────────────────── */
+    .stat-num {
+      font-family: var(--font-display);
+      font-weight: 700;
+      font-size: clamp(160px, 27vw, 380px);
+      line-height: .82;
+      letter-spacing: -.06em;
+      color: var(--accent);
+      margin: 0 0 22px;
+    }
+    .stat-num .unit { font-family: var(--font-serif); font-style: italic; font-weight: 400; font-size: .32em; letter-spacing: 0; vertical-align: .42em; margin-left: 4px; }
+    .stat-caption { font-family: var(--font-body); font-size: clamp(19px, 1.7vw, 26px); line-height: 1.4; max-width: 26ch; margin: 0 auto; color: color-mix(in oklab, var(--fg-on-dk), transparent 18%); }
+
+    /* ── pull quote ──────────────────────────────────────────────────── */
+    .quote-mark { font-family: var(--font-serif); font-style: italic; font-size: clamp(150px, 17vw, 230px); line-height: .5; color: var(--accent); opacity: .55; margin: 0 0 -6px; }
+    .quote-text { font-family: var(--font-serif); font-style: italic; font-weight: 400; font-size: clamp(34px, 4.7vw, 70px); line-height: 1.16; letter-spacing: -.01em; max-width: 19ch; margin: 0 auto 26px; }
+    .quote-author { font-family: var(--font-mono); font-size: 12px; letter-spacing: .16em; text-transform: uppercase; color: var(--muted); }
+
+    /* ── name grid (logos / stack) ───────────────────────────────────── */
+    .namegrid {
+      display: grid; grid-template-columns: repeat(4, 1fr);
+      gap: 1px; width: 100%; max-width: 1120px; margin-top: clamp(28px, 3.4vw, 48px);
+      background: var(--border-dk); border: 1px solid var(--border-dk);
+      border-radius: var(--radius-md); overflow: hidden;
+    }
+    .name {
+      background: var(--paper-dk); padding: 26px 22px;
+      font-family: var(--font-display); font-weight: 600; font-size: clamp(16px, 1.5vw, 22px); letter-spacing: -.01em;
+      display: flex; flex-direction: column; gap: 8px;
+      transition: background var(--motion-base) var(--ease);
+    }
+    .name span { font-family: var(--font-mono); font-weight: 400; font-size: 10.5px; letter-spacing: .14em; text-transform: uppercase; color: var(--accent); }
+    .name:hover { background: var(--surface-dk); }
+
+    /* ── pipeline ────────────────────────────────────────────────────── */
+    .pipeline { display: grid; grid-template-columns: repeat(4, 1fr); gap: clamp(16px, 2vw, 30px); width: 100%; max-width: 1120px; margin-top: clamp(28px, 3.4vw, 52px); }
+    .step { position: relative; padding-top: 24px; border-top: 2px solid var(--border); }
+    .slide.dark .step { border-top-color: var(--border-dk); }
+    .step::before { content: ""; position: absolute; top: -6px; left: 0; width: 10px; height: 10px; border-radius: 50%; background: var(--accent); }
+    .step .nb { font-family: var(--font-mono); font-size: 12px; letter-spacing: .12em; color: var(--accent); }
+    .step h3 { font-family: var(--font-display); font-weight: 600; font-size: clamp(22px, 2.3vw, 32px); letter-spacing: -.02em; margin: 10px 0; }
+    .step p { margin: 0; color: var(--muted); font-size: 15px; line-height: 1.5; }
+    .slide.dark .step p { color: var(--muted-on-dk); }
+
+    /* ── tag list ────────────────────────────────────────────────────── */
+    .taglist { display: flex; flex-wrap: wrap; gap: 12px; margin-top: clamp(28px, 3.4vw, 44px); max-width: 70ch; }
+    .tag { font-family: var(--font-mono); font-size: 14px; letter-spacing: .02em; padding: 12px 20px; border-radius: var(--radius-pill); border: 1px solid var(--border-dk); color: var(--fg-on-dk); transition: border-color var(--motion-base), color var(--motion-base); }
+    .slide.light .tag { border-color: var(--border); color: var(--fg); }
+    .tag:hover { border-color: var(--accent); color: var(--accent); }
+
+    /* ── contact strip ───────────────────────────────────────────────── */
+    .contact { display: flex; gap: clamp(20px, 3vw, 40px); flex-wrap: wrap; justify-content: center; margin-top: clamp(28px, 3vw, 40px); font-family: var(--font-mono); font-size: 14px; letter-spacing: .04em; color: var(--muted-on-dk); }
+    .accentlink { color: var(--accent); }
+
+    /* ── entrance (staggered) ────────────────────────────────────────── */
+    .reveal { opacity: 0; transform: translateY(22px); transition: opacity .8s var(--ease), transform .8s var(--ease); transition-delay: calc(var(--d, 0) * 85ms); }
+    .in-view .reveal { opacity: 1; transform: none; }
+
+    /* ── chrome: top progress + bottom folio ─────────────────────────── */
+    .deck-progress { position: fixed; top: 0; left: 0; height: 3px; width: 0; background: var(--accent); z-index: 60; transition: width .45s var(--ease); }
+    .brandbar {
+      position: fixed; left: 0; right: 0; bottom: 0; z-index: 55;
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 16px clamp(28px, 5vw, 56px);
+      font-family: var(--font-mono); font-size: 11.5px; letter-spacing: .14em; text-transform: uppercase;
+      color: var(--fg); pointer-events: none;
+    }
+    body[data-theme="dark"] .brandbar { color: var(--fg-on-dk); }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 500; }
+    .brand .sq { width: 10px; height: 10px; background: var(--accent); display: inline-block; }
+    .brand-meta { display: flex; align-items: center; gap: 12px; color: var(--muted); }
+    body[data-theme="dark"] .brand-meta { color: var(--muted-on-dk); }
+    .brand-meta .sep { opacity: .5; }
+    #deck-section { color: var(--accent); }
+
+    /* ── speaker notes panel ─────────────────────────────────────────── */
+    .notes-panel {
+      position: fixed; right: clamp(20px, 4vw, 44px); bottom: 64px; z-index: 70;
+      width: min(440px, 80vw); max-height: 52vh; overflow: auto;
+      background: var(--paper-dk); color: var(--fg-on-dk);
+      border: 1px solid var(--border-dk); border-radius: var(--radius-md);
+      padding: 22px 24px; box-shadow: 0 24px 70px rgba(0,0,0,.4);
+      opacity: 0; transform: translateY(14px); pointer-events: none;
+      transition: opacity var(--motion-base) var(--ease), transform var(--motion-base) var(--ease);
+    }
+    .notes-panel.open { opacity: 1; transform: none; pointer-events: auto; }
+    .np-label { font-family: var(--font-mono); font-size: 11px; letter-spacing: .16em; text-transform: uppercase; color: var(--accent); margin: 0 0 12px; }
+    .np-body { font-family: var(--font-body); font-size: 15px; line-height: 1.6; color: var(--fg-on-dk); margin: 0; }
+
+    /* ── responsive ──────────────────────────────────────────────────── */
+    @media (max-width: 860px) {
+      .grid.cols-3, .grid.cols-4, .namegrid, .pipeline { grid-template-columns: repeat(2, 1fr); }
+      .slide { padding-left: 28px; padding-right: 28px; }
+    }
+    @media (max-width: 520px) {
+      .grid.cols-2, .grid.cols-3, .grid.cols-4, .namegrid, .pipeline { grid-template-columns: 1fr; }
+      .covermeta { gap: 18px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .reveal { opacity: 1 !important; transform: none !important; transition: none !important; }
+      html, body { scroll-behavior: auto; }
+    }
+    @media print {
+      body { display: block; overflow: visible; height: auto; }
+      .slide { height: 100vh; page-break-after: always; }
+      .brandbar, .deck-progress, .notes-panel, .field { display: none !important; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- 01 · COVER — hero center + decode headline + dot-field + meta strip ─ -->
+  <section class="slide hero light center" data-section="[REPLACE] Section" data-screen-label="01 Cover"
+    data-notes="[REPLACE] Speaker notes — what you say out loud on this slide.">
+    <canvas class="field" aria-hidden="true"></canvas>
+    <p class="eyebrow reveal" style="--d:0">[REPLACE] Eyebrow · kicker</p>
+    <h1 class="h-hero reveal" style="--d:1" data-scramble>[REPLACE] The one-line promise.</h1>
+    <p class="lead reveal" style="--d:2">[REPLACE] One supporting sentence that frames the whole deck.</p>
+    <div class="covermeta reveal" style="--d:3">
+      <div class="cm"><span class="cm-k">[REPLACE]</span><span class="cm-v">[REPLACE]</span></div>
+      <div class="cm"><span class="cm-k">[REPLACE]</span><span class="cm-v">[REPLACE]</span></div>
+      <div class="cm"><span class="cm-k">[REPLACE]</span><span class="cm-v">[REPLACE]</span></div>
+    </div>
+  </section>
+
+  <!-- 02 · CONTENT — index rail + serif-italic headline + 3-card grid ───── -->
+  <section class="slide light" data-section="[REPLACE] Section" data-screen-label="02 Title"
+    data-notes="[REPLACE] Speaker notes.">
+    <span class="ghost">02</span>
+    <div class="rail reveal" style="--d:0"><span class="rail-num">02</span><span class="rail-line"></span></div>
+    <p class="eyebrow reveal" style="--d:0">[REPLACE] Eyebrow</p>
+    <h2 class="h-xl reveal" style="--d:1">[REPLACE] Headline with one <em>italic</em> emphasis word.</h2>
+    <p class="lead reveal" style="--d:2">[REPLACE] Optional supporting line.</p>
+    <div class="grid cols-3 reveal" style="--d:3">
+      <div class="card"><span class="c-nb">[REPLACE] Label</span><h3>[REPLACE] Point</h3><p>[REPLACE] One specific sentence.</p></div>
+      <div class="card"><span class="c-nb">[REPLACE] Label</span><h3>[REPLACE] Point</h3><p>[REPLACE] One specific sentence.</p></div>
+      <div class="card"><span class="c-nb">[REPLACE] Label</span><h3>[REPLACE] Point</h3><p>[REPLACE] One specific sentence.</p></div>
+    </div>
+  </section>
+
+  <!-- 03 · BIG STAT — hero dark center + dot-field (breath slide) ───────── -->
+  <section class="slide hero dark center" data-section="[REPLACE] Section" data-screen-label="03 Big stat"
+    data-notes="[REPLACE] Speaker notes — let this one breathe.">
+    <canvas class="field" aria-hidden="true"></canvas>
+    <p class="eyebrow reveal" style="--d:0">[REPLACE] Eyebrow</p>
+    <div class="stat-num reveal" style="--d:1">[REPLACE]<span class="unit">+</span></div>
+    <p class="stat-caption reveal" style="--d:2">[REPLACE] What the number means, in one line.</p>
+  </section>
+
+  <!-- 04 · PIPELINE — 4 numbered steps with accent connector dots ───────── -->
+  <section class="slide light" data-section="[REPLACE] Section" data-screen-label="04 Process"
+    data-notes="[REPLACE] Speaker notes.">
+    <span class="ghost">04</span>
+    <div class="rail reveal" style="--d:0"><span class="rail-num">04</span><span class="rail-line"></span></div>
+    <p class="eyebrow reveal" style="--d:0">[REPLACE] Eyebrow</p>
+    <h2 class="h-md reveal" style="--d:1">[REPLACE] How it works, in <em>four</em> passes.</h2>
+    <div class="pipeline reveal" style="--d:2">
+      <div class="step"><span class="nb">01</span><h3>[REPLACE]</h3><p>[REPLACE] One sentence.</p></div>
+      <div class="step"><span class="nb">02</span><h3>[REPLACE]</h3><p>[REPLACE] One sentence.</p></div>
+      <div class="step"><span class="nb">03</span><h3>[REPLACE]</h3><p>[REPLACE] One sentence.</p></div>
+      <div class="step"><span class="nb">04</span><h3>[REPLACE]</h3><p>[REPLACE] One sentence.</p></div>
+    </div>
+  </section>
+
+  <!-- 05 · QUOTE / PRINCIPLE — hero light center + serif pull-quote ─────── -->
+  <section class="slide hero light center" data-section="[REPLACE] Section" data-screen-label="05 Principle"
+    data-notes="[REPLACE] Speaker notes — say this one almost verbatim.">
+    <canvas class="field" aria-hidden="true"></canvas>
+    <div class="quote-mark reveal" style="--d:0">&ldquo;</div>
+    <p class="quote-text reveal" style="--d:1">[REPLACE] The positioning sentence, worth slowing down for.</p>
+    <p class="quote-author reveal" style="--d:2">— [REPLACE] Attribution</p>
+  </section>
+
+  <!-- 06 · CLOSE — hero dark center + decode headline + contact strip ───── -->
+  <section class="slide hero dark center" data-section="[REPLACE] Section" data-screen-label="06 Close"
+    data-notes="[REPLACE] Speaker notes — close with a concrete next step.">
+    <canvas class="field" aria-hidden="true"></canvas>
+    <p class="eyebrow reveal" style="--d:0">[REPLACE] Eyebrow</p>
+    <h2 class="h-hero reveal" style="--d:1" data-scramble>[REPLACE] The ask, in one line.</h2>
+    <p class="lead reveal" style="--d:2">[REPLACE] What happens next.</p>
+    <div class="contact reveal" style="--d:3">
+      <span class="accentlink">[REPLACE] url</span>
+      <span>[REPLACE] phone / email</span>
+    </div>
+  </section>
+
+  <!-- persistent chrome — update the brand wordmark, leave the rest ─────── -->
+  <div class="deck-progress" id="deck-progress" aria-hidden="true"></div>
+  <div class="brandbar" aria-hidden="true">
+    <div class="brand"><span class="sq"></span>[REPLACE] BRAND</div>
+    <div class="brand-meta"><span id="deck-section">[REPLACE] Section</span><span class="sep">/</span><span id="deck-counter">01 / 06</span></div>
+  </div>
+
+  <!-- speaker-notes panel -->
+  <div class="notes-panel" id="notes-panel" aria-hidden="true">
+    <p class="np-label" id="np-label">Speaker notes · 01</p>
+    <p class="np-body" id="np-body"></p>
+  </div>
+
+  <script>
+    /*
+      Five hard rules for deck nav inside an iframe (the OD preview is one).
+      1. Detect the real scroller — body OR documentElement.
+      2. Listen for scroll on BOTH window and document, capture phase.
+      3. Listen for keydown on BOTH window and document, capture phase.
+      4. Auto-focus body so arrow keys work without an upfront click.
+      5. Never yank the host page by scrolling an element into view.
+      DO NOT rewrite this block.
+    */
+    (function () {
+      var slides   = document.querySelectorAll('.slide');
+      var counter  = document.getElementById('deck-counter');
+      var sectionEl= document.getElementById('deck-section');
+      var progress = document.getElementById('deck-progress');
+      var KEY      = 'od-deck-pos';
+      var active   = 0;
+
+      function pad(n) { return (n < 10 ? '0' : '') + n; }
+      function scrollContainers() {
+        return [document.scrollingElement, document.documentElement, document.body]
+          .filter(Boolean)
+          .filter(function (el, idx, arr) { return arr.indexOf(el) === idx; });
+      }
+      function scrollLeftOf(el) {
+        if (!el) return 0;
+        try { return Number(el.scrollLeft) || 0; } catch (_) { return 0; }
+      }
+      function activeScrollLeft() {
+        var candidates = scrollContainers();
+        var best = 0;
+        for (var i = 0; i < candidates.length; i++) {
+          var left = scrollLeftOf(candidates[i]);
+          if (Math.abs(left) > Math.abs(best)) best = left;
+        }
+        return best;
+      }
+      function scrollToLeft(left, behavior) {
+        var candidates = scrollContainers();
+        for (var i = 0; i < candidates.length; i++) {
+          try { candidates[i].scrollLeft = left; } catch (_) {}
+          try { candidates[i].scrollTo({ left: left, behavior: behavior || 'smooth' }); } catch (_) {}
+        }
+      }
+      function setActive(i) {
+        active = i;
+        var s = slides[i];
+        if (counter)   counter.textContent  = pad(i + 1) + ' / ' + pad(slides.length);
+        if (progress)  progress.style.width = (((i + 1) / slides.length) * 100) + '%';
+        if (sectionEl && s) sectionEl.textContent = s.getAttribute('data-section') || '';
+        if (s) document.body.setAttribute('data-theme', s.classList.contains('dark') ? 'dark' : 'light');
+        if (s) s.classList.add('in-view');
+        try { localStorage.setItem(KEY, String(i)); } catch (_) {}
+        if (window.__odNotesSync) window.__odNotesSync(i);
+      }
+      function go(i) {
+        var next = Math.max(0, Math.min(slides.length - 1, i));
+        setActive(next);
+        scrollToLeft(next * window.innerWidth, 'smooth');
+      }
+      function syncFromScroll() {
+        var i = Math.round(activeScrollLeft() / window.innerWidth);
+        if (i !== active && i >= 0 && i < slides.length) setActive(i);
+      }
+      function onKey(e) {
+        if (e.defaultPrevented) return;
+        var t = e.target;
+        if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return;
+        if      (e.key === 'ArrowRight' || e.key === ' '       || e.key === 'PageDown') { e.preventDefault(); go(active + 1); }
+        else if (e.key === 'ArrowLeft'  || e.key === 'PageUp')                            { e.preventDefault(); go(active - 1); }
+        else if (e.key === 'Home')                                                        { e.preventDefault(); go(0); }
+        else if (e.key === 'End')                                                         { e.preventDefault(); go(slides.length - 1); }
+      }
+
+      window.addEventListener('keydown', onKey, true);
+      document.addEventListener('keydown', onKey, true);
+      document.addEventListener('scroll', syncFromScroll, { passive: true, capture: true });
+      window.addEventListener('scroll', syncFromScroll,   { passive: true });
+
+      document.body.setAttribute('tabindex', '-1');
+      document.body.style.outline = 'none';
+      function focusDeck() { try { window.focus(); document.body.focus({ preventScroll: true }); } catch (_) {} }
+      document.addEventListener('mousedown', focusDeck);
+      window.addEventListener('load', focusDeck);
+      focusDeck();
+
+      try {
+        var saved = parseInt(localStorage.getItem(KEY) || '0', 10);
+        if (!isNaN(saved) && saved >= 0 && saved < slides.length) {
+          setActive(saved);
+          scrollToLeft(saved * window.innerWidth, 'instant');
+        } else {
+          setActive(0);
+        }
+      } catch (_) { setActive(0); }
+    })();
+
+    /* ── reveal-on-active (staggered entrance; additive) ───────────────── */
+    (function () {
+      var slides = document.querySelectorAll('.slide');
+      if (!('IntersectionObserver' in window)) {
+        slides.forEach(function (s) { s.classList.add('in-view'); });
+        return;
+      }
+      var io = new IntersectionObserver(function (entries) {
+        entries.forEach(function (en) {
+          if (en.isIntersecting && en.intersectionRatio > 0.5) en.target.classList.add('in-view');
+        });
+      }, { threshold: [0.5] });
+      slides.forEach(function (s) { io.observe(s); });
+    })();
+
+    /* ── kinetic decode on [data-scramble] headlines (AI resolving) ────── */
+    (function () {
+      var reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      var targets = [].slice.call(document.querySelectorAll('[data-scramble]'));
+      if (!targets.length) return;
+      var glyphs = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ01<>/#*{}'.split('');
+
+      targets.forEach(function (el) { el.setAttribute('data-final', el.textContent); });
+      if (reduce) return;
+
+      function run(el) {
+        if (el.__running) return;
+        el.__running = true;
+        var finalText = el.getAttribute('data-final') || el.textContent;
+        var len = finalText.length;
+        var revealAt = [];
+        for (var i = 0; i < len; i++) revealAt[i] = Math.floor(Math.random() * 16) + i * 0.85;
+        var last = Math.max.apply(null, revealAt);
+        var frame = 0;
+        function tick() {
+          var out = '';
+          for (var i = 0; i < len; i++) {
+            var c = finalText[i];
+            if (c === ' ') { out += ' '; continue; }
+            out += (frame >= revealAt[i]) ? c : glyphs[Math.floor(Math.random() * glyphs.length)];
+          }
+          el.textContent = out;
+          frame++;
+          if (frame <= last + 1) requestAnimationFrame(tick);
+          else { el.textContent = finalText; el.__running = false; }
+        }
+        tick();
+      }
+
+      var io = new IntersectionObserver(function (entries) {
+        entries.forEach(function (en) {
+          if (en.isIntersecting && en.intersectionRatio > 0.6) run(en.target);
+        });
+      }, { threshold: [0.6] });
+      targets.forEach(function (el) { io.observe(el); });
+    })();
+
+    /* ── reactive halftone dot-field on the breath slides ──────────────── */
+    (function () {
+      var fields = [].slice.call(document.querySelectorAll('canvas.field'));
+      if (!fields.length) return;
+      var reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      // ▼ SWAP 3 — set this fallback to the chosen register's accent hex (matches --accent). ▼
+      var accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#fb4d1a';
+      var slides = [].slice.call(document.querySelectorAll('.slide'));
+      var pointer = { x: -9999, y: -9999 };
+
+      window.addEventListener('pointermove', function (e) { pointer.x = e.clientX; pointer.y = e.clientY; }, { passive: true });
+      window.addEventListener('pointerout', function () { pointer.x = -9999; pointer.y = -9999; });
+
+      function activeIndex() {
+        var left = 0;
+        [document.scrollingElement, document.documentElement, document.body].forEach(function (c) {
+          if (c) { var v = Number(c.scrollLeft) || 0; if (Math.abs(v) > Math.abs(left)) left = v; }
+        });
+        return Math.round(left / window.innerWidth);
+      }
+
+      function frame(t) {
+        var ai = activeIndex();
+        var gap = 42, dpr = Math.min(window.devicePixelRatio || 1, 2);
+        fields.forEach(function (cv) {
+          var rect = cv.getBoundingClientRect();
+          if (rect.width < 2) return;
+          if (cv.width !== Math.round(rect.width * dpr) || cv.height !== Math.round(rect.height * dpr)) {
+            cv.width = Math.round(rect.width * dpr);
+            cv.height = Math.round(rect.height * dpr);
+          }
+          var ctx = cv.getContext('2d');
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          ctx.clearRect(0, 0, rect.width, rect.height);
+          ctx.fillStyle = accent;
+          var isActive = slides.indexOf(cv.closest('.slide')) === ai;
+          for (var y = gap / 2; y < rect.height; y += gap) {
+            for (var x = gap / 2; x < rect.width; x += gap) {
+              var wave, prox = 0;
+              if (isActive && !reduce) {
+                wave = Math.sin((x * 0.6 + y * 0.6) / 46 + t / 1100) * 0.5 + 0.5;
+                var dx = (rect.left + x) - pointer.x, dy = (rect.top + y) - pointer.y;
+                var d = Math.sqrt(dx * dx + dy * dy);
+                prox = Math.max(0, 1 - d / 230);
+              } else {
+                wave = 0.2;
+              }
+              var r = 1.3 + prox * 3.6 + wave * 0.8;
+              ctx.globalAlpha = Math.min(0.82, 0.12 + prox * 0.62 + wave * 0.06);
+              ctx.beginPath();
+              ctx.arc(x, y, r, 0, 6.2832);
+              ctx.fill();
+            }
+          }
+          ctx.globalAlpha = 1;
+        });
+        if (!reduce) requestAnimationFrame(frame);
+      }
+      requestAnimationFrame(frame);
+    })();
+
+    /* ── speaker notes module (additive — does not touch nav). Press N. ── */
+    (function () {
+      var slides = document.querySelectorAll('.slide');
+      var panel  = document.getElementById('notes-panel');
+      var label  = document.getElementById('np-label');
+      var bodyEl = document.getElementById('np-body');
+      var open   = false;
+
+      function pad(n) { return (n < 10 ? '0' : '') + n; }
+      function render(i) {
+        var s = slides[i];
+        if (!s) return;
+        label.textContent = 'Speaker notes · ' + pad(i + 1);
+        bodyEl.textContent = s.getAttribute('data-notes') || 'No notes for this slide.';
+      }
+      window.__odNotesSync = function (i) { if (open) render(i); };
+
+      function currentIndex() {
+        var left = 0;
+        [document.scrollingElement, document.documentElement, document.body].forEach(function (c) {
+          if (c) { var v = Number(c.scrollLeft) || 0; if (Math.abs(v) > Math.abs(left)) left = v; }
+        });
+        return Math.max(0, Math.min(slides.length - 1, Math.round(left / window.innerWidth)));
+      }
+      function toggle() {
+        open = !open;
+        panel.classList.toggle('open', open);
+        panel.setAttribute('aria-hidden', open ? 'false' : 'true');
+        if (open) render(currentIndex());
+      }
+      function onKey(e) {
+        if (e.defaultPrevented) return;
+        var t = e.target;
+        if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return;
+        if (e.key === 'n' || e.key === 'N') { e.preventDefault(); toggle(); }
+      }
+      window.addEventListener('keydown', onKey, true);
+      document.addEventListener('keydown', onKey, true);
+    })();
+  </script>
+</body>
+</html>
